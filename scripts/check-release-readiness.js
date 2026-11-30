@@ -1,32 +1,26 @@
 /**
  * PURPOSE:
- * Block releases if traceability is incomplete.
+ * Block releases if traceability is incomplete: every requirement needs
+ * at least one linked risk and one linked test, and every link must point
+ * to an existing item.
+ *
+ * Exits with code 1 when there are gaps, so a release workflow fails.
  */
 
-const fs = require("fs");
-
-const TRACE_FILE = "qms/traceability.csv";
+const { load, traceability } = require("./qms-records");
 
 function main() {
-  const csv = fs.readFileSync(TRACE_FILE, "utf-8").trim().split("\n");
-  const rows = csv.slice(1); // skip header
+  const { rows, warnings } = traceability(load());
+  const errors = [...warnings];
 
-  let errors = [];
-
-  for (const row of rows) {
-    const [req, risks, tests] = row.split(",");
-
-    if (!risks || risks.trim() === "") {
-      errors.push(`Requirement ${req} has no linked risk`);
-    }
-    if (!tests || tests.trim() === "") {
-      errors.push(`Requirement ${req} has no linked test`);
-    }
+  for (const r of rows) {
+    if (!r.risks.length) errors.push(`Requirement ${r.id} has no linked risk`);
+    if (!r.tests.length) errors.push(`Requirement ${r.id} has no linked test`);
   }
 
   if (errors.length) {
     console.error("❌ Release blocked due to traceability gaps:");
-    errors.forEach(e => console.error(" - " + e));
+    errors.forEach((e) => console.error(" - " + e));
     process.exit(1);
   }
 
