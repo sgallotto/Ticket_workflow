@@ -26,6 +26,13 @@ body:
     validations:
       required: true
 
+  - type: input
+    id: related-requirements
+    attributes:
+      label: Related requirement IDs
+      description: Requirements that control this risk. You can also link them from the requirement's "Related risk IDs" field.
+      placeholder: SRS-001, SRS-004
+
   - type: textarea
     id: controls
     attributes:
