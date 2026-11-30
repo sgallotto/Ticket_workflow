@@ -1,5 +1,5 @@
 name: Verification Test
-description: Define a verification test case
+description: Define a verification test that covers several requirements (single-requirement tests go in the requirement issue)
 title: "TEST: <SRS-ID> - <short description>"
 labels: ["artifact:test"]
 
@@ -16,7 +16,7 @@ body:
     id: traces
     attributes:
       label: Traces to SRS ID(s)
-      placeholder: SRS-101
+      placeholder: SRS-101, SRS-102
     validations:
       required: true
 
