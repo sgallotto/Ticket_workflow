@@ -1,4 +1,4 @@
-## Design Review (FDA 820.30(e))
+## Design Review (ISO 13485 §7.3.5, FDA QMSR)
 
 ### Purpose of change
 (What is changed and why)
