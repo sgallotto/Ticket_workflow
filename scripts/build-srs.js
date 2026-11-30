@@ -1,54 +1,33 @@
 /**
  * PURPOSE:
- * Generate a human-readable Software Requirements Specification (SRS)
- * from extracted QMS records.
+ * Generate the Software Requirements Specification (SRS) from the QMS records.
  */
 
 const fs = require("fs");
-const path = require("path");
+const { load, traceability } = require("./qms-records");
 
-const { requireField } = require("./validate-record");
-
-const RECORDS_DIR = "qms/records";
 const OUTPUT_FILE = "docs/SRS.md";
 
-function loadRecords() {
-  return fs.readdirSync(RECORDS_DIR)
-    .filter(f => f.endsWith(".json"))
-    .map(f => JSON.parse(fs.readFileSync(path.join(RECORDS_DIR, f))));
-}
-
 function main() {
-  const records = loadRecords();
-
-  const requirements = records.filter(r =>
-    r.meta.labels.includes("artifact:requirement")
-  );
+  const db = load();
+  const links = new Map(traceability(db).rows.map((r) => [r.id, r]));
 
   let md = `# Software Requirements Specification (SRS)\n\n`;
   md += `_Generated automatically. Do not edit manually._\n\n`;
 
-  for (const r of requirements) {
-  requireField(r.data, "requirement_id", `Issue #${r.meta.issue_number}`);
-  requireField(r.data, "requirement_text", r.data.requirement_id);
-  requireField(r.data, "acceptance_criteria", r.data.requirement_id);
-
-  const id = r.data.requirement_id;
-
-  md += `## ${id}\n\n`;
-  md += `**Requirement text**\n\n`;
-  md += `${r.data.requirement_text}\n\n`;
-  md += `**IEC 62304 Safety Class**\n\n`;
-  md += `${r.data.iec_62304_safety_class}\n\n`;
-  md += `**Acceptance criteria**\n\n`;
-  md += `${r.data.acceptance_criteria}\n\n`;
-  md += `---\n\n`;
-}
-
+  for (const r of db.requirements) {
+    const l = links.get(r.id);
+    md += `## ${r.id}\n\n`;
+    md += `**Requirement text**\n\n${r.text}\n\n`;
+    md += `**IEC 62304 Safety Class**\n\n${r.safetyClass || "Not specified"}\n\n`;
+    md += `**Acceptance criteria**\n\n${r.acceptance}\n\n`;
+    md += `**Related risks:** ${l.risks.join(", ") || "None"}  \n`;
+    md += `**Verified by:** ${l.tests.join(", ") || "None"}\n\n`;
+    md += `---\n\n`;
+  }
 
   fs.mkdirSync("docs", { recursive: true });
   fs.writeFileSync(OUTPUT_FILE, md);
-
   console.log(`SRS generated at ${OUTPUT_FILE}`);
 }
 
