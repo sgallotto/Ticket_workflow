@@ -1,9 +1,15 @@
 name: Software Requirement (SRS)
-description: Create a compliant software requirement
+description: Create a software requirement, its related risks and its verification test
 title: "SRS: <short title>"
 labels: ["artifact:requirement"]
 
 body:
+  - type: markdown
+    attributes:
+      value: |
+        One issue per requirement. Link the risks it controls and, in most cases, define its verification test here as well.
+        Use a separate **Verification Test** issue only for a test that covers several requirements.
+
   - type: input
     id: req-id
     attributes:
@@ -38,3 +44,31 @@ body:
       description: Measurable, objective, pass/fail criteria.
     validations:
       required: true
+
+  - type: input
+    id: related-risks
+    attributes:
+      label: Related risk IDs
+      description: Risks from the risk register that this requirement controls or relates to. Separate several IDs with commas.
+      placeholder: R-001, R-004
+
+  - type: markdown
+    attributes:
+      value: "### Verification test"
+
+  - type: input
+    id: test-id
+    attributes:
+      label: Verification test ID
+      description: Leave the three test fields empty if the requirement is verified by a separate Verification Test issue.
+      placeholder: T-101
+
+  - type: textarea
+    id: test-procedure
+    attributes:
+      label: Test procedure
+
+  - type: textarea
+    id: expected-result
+    attributes:
+      label: Expected result

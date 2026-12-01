@@ -4,7 +4,7 @@ A lightweight design-controls system for medical device software, run entirely o
 
 Requirements, risks and verification tests are entered as GitHub Issues through structured forms. A GitHub Actions workflow turns each issue into a QMS record and regenerates the Design History File (DHF) documents: SRS, Risk Management Log, Verification Report, traceability matrix, and PDF/Word exports.
 
-It targets the documentation expected by **IEC 62304** (software lifecycle), **ISO 14971** (risk management) and **FDA 21 CFR 820.30** (design controls).
+It targets the documentation expected by **IEC 62304** (software lifecycle), **ISO 14971** (risk management), the **FDA QMSR** (21 CFR 820, which since February 2026 incorporates ISO 13485 §7.3 design controls) and the **EU MDR** technical documentation.
 
 ## How it works
 
@@ -21,21 +21,29 @@ GitHub Issue (form)  ──►  qms-export workflow  ──►  qms/records/issu
 ```
 
 1. A user opens an issue with one of the three issue forms. Each form adds a label (`artifact:requirement`, `artifact:risk` or `artifact:test`).
-2. When an issue with one of those labels is opened or edited, the [QMS Export](.github/workflows/qms-export.yml) workflow runs.
-3. [`extract-qms-record.js`](scripts/extract-qms-record.js) parses the issue form fields and saves them as a JSON record.
-4. The build scripts regenerate every document from all records, so the outputs are always rebuilt from scratch.
-5. The workflow commits the records and documents back to the repository as `QMS export issue #<n>`.
+2. When an issue with one of those labels is opened, edited, closed or reopened, the [QMS Export](.github/workflows/qms-export.yml) workflow runs.
+3. [`extract-qms-record.js`](scripts/extract-qms-record.js) parses the issue form fields and saves them as a JSON record. Closing an issue removes its record, so it disappears from the DHF; reopening it adds it back.
+4. [`qms-records.js`](scripts/qms-records.js) validates all records (required fields, unique IDs). If anything is invalid, the run fails and nothing is committed.
+5. The build scripts regenerate every document from all records, so the outputs are always rebuilt from scratch.
+6. The workflow commits the records and documents back to the repository as `QMS export issue #<n>`. If another run pushed in the meantime, it rebuilds on top of the latest commit and retries.
 
 > [!IMPORTANT]
 > The generated documents must not be edited by hand. To change a document, edit the issue it comes from.
 
 ## Issue forms
 
+In most cases **one issue per requirement is enough**: the Software Requirement form also holds the requirement's verification test and the IDs of the risks it relates to.
+
+- **Risks** stay separate issues because one hazard can relate to several requirements (ISO 14971 analyses hazards first). Create one when a new hazard is identified, then reference its ID from the requirements.
+- **Verification Test** issues are only needed for a test that covers several requirements (for example a system or integration test).
+
 | Form | Label | Title format | Fields (\* = required) |
 |---|---|---|---|
-| Software Requirement (SRS) | `artifact:requirement` | `SRS: <short title>` | Requirement ID\*, Requirement text\*, IEC 62304 safety class (A/B/C), Acceptance criteria |
-| Risk Item (ISO 14971) | `artifact:risk` | `Risk: <short description>` | Risk ID\*, Hazard / hazardous situation\*, Potential harm\*, Risk controls, Risk status (open / mitigated / closed) |
-| Verification Test | `artifact:test` | `TEST: <SRS-ID> - <short description>` | Test ID\*, Traces to SRS ID(s), Test procedure, Expected result\* |
+| Software Requirement (SRS) | `artifact:requirement` | `SRS: <short title>` | Requirement ID\*, Requirement text\*, IEC 62304 safety class\* (A/B/C), Acceptance criteria\*, Related risk IDs, Verification test ID, Test procedure, Expected result |
+| Risk Item (ISO 14971) | `artifact:risk` | `Risk: <short description>` | Risk ID\*, Hazard / hazardous situation\*, Potential harm\*, Related requirement IDs, Risk controls, Risk status (open / mitigated / closed) |
+| Verification Test | `artifact:test` | `TEST: <SRS-ID> - <short description>` | Test ID\*, Traces to SRS ID(s)\*, Test procedure\*, Expected result\* |
+
+If a requirement issue fills in any of the three test fields, all three are required. IDs must be unique across all open issues.
 
 ### ID conventions
 
@@ -45,8 +53,10 @@ GitHub Issue (form)  ──►  qms-export workflow  ──►  qms/records/issu
 
 ### How traceability links are made
 
-- **Test → requirement:** the test's *Traces to SRS ID(s)* field. Separate several IDs with commas or semicolons (`SRS-001, SRS-004`).
-- **Risk → requirement:** there is no dedicated field. A risk is linked to every requirement whose ID appears anywhere in the risk's text, for example in *Risk controls* ("Mitigated by SRS-001"). Always name the requirement IDs a risk relates to.
+- **Test → requirement:** a test defined in a requirement issue is linked to that requirement. A separate Verification Test issue is linked through its *Traces to SRS ID(s)* field (`SRS-001, SRS-004`).
+- **Risk ↔ requirement:** the requirement's *Related risk IDs* field, or the risk's *Related requirement IDs* field. Either side is enough.
+- Links to IDs that don't exist are reported as warnings in the workflow run.
+- Risk issues created before the *Related requirement IDs* field existed are still linked the old way: by any requirement ID that appears in the risk's text.
 
 ## Generated outputs
 
@@ -60,17 +70,20 @@ GitHub Issue (form)  ──►  qms-export workflow  ──►  qms/records/issu
 | `docs/DHF-Index.md` | `build-dhf-index.js` | Index linking the DHF documents |
 | `docs/Design-Review-Minutes.md` | `build-design-reviews.js` | Placeholder minutes pointing to pull-request reviews |
 | `docs/DHF.pdf` | pandoc | DHF index, SRS, risk log, verification report and traceability matrix in one PDF |
-| `docs/DHF.docx` | pandoc | DHF index in Word format |
+| `docs/DHF.docx` | pandoc | The same content as the PDF, in Word format |
 
-If a required field is missing, the build scripts stop with an error naming the field and the issue, and nothing is committed.
+If a required field is missing or an ID is used twice, the run stops with an error naming the field and the issue, and nothing is committed. If the PDF or Word export fails, the run shows a warning but still commits the records and Markdown documents.
 
 ## Design reviews
 
-Pull requests use the [design review template](.github/pull_request_template.md) (FDA 820.30(e)): purpose of change, affected requirement and risk IDs, verification impact and the review decision. The PR discussion and approvals are the review record.
+Pull requests use the [design review template](.github/pull_request_template.md) (ISO 13485 §7.3.5, as required by the FDA QMSR and the MDR): purpose of change, affected requirement and risk IDs, verification impact and the review decision. The PR discussion and approvals are the review record.
 
 ## Release readiness
 
-[`check-release-readiness.js`](scripts/check-release-readiness.js) reads `qms/traceability.csv` and blocks a release, exiting with an error, if any requirement has no linked risk or no linked test. The workflow runs it only when the triggering ref is a tag (`refs/tags/...`).
+[`check-release-readiness.js`](scripts/check-release-readiness.js) fails if any requirement has no linked risk or no linked test, or if a link points to an ID that doesn't exist.
+
+- Pushing a tag runs it as the **release-readiness** job, which fails the release when there are gaps.
+- Every issue run also runs it and shows the gaps as a warning, without blocking the run.
 
 ## Repository layout
 
@@ -79,7 +92,10 @@ Pull requests use the [design review template](.github/pull_request_template.md)
   ISSUE_TEMPLATE/        issue forms for requirements, risks and tests
   pull_request_template.md
   workflows/qms-export.yml
-scripts/                 record extraction and document builders (Node.js, no dependencies)
+scripts/                 record extraction, validation and document builders (Node.js, no dependencies)
+  qms-records.js         shared loader: field mapping, validation, traceability links
+  build-all.sh           rebuilds every document (used by the workflow)
+  publish-records.sh     commits and pushes a record with the rebuilt documents
 qms/
   records/               one JSON record per issue
   traceability.csv
@@ -104,22 +120,16 @@ ISSUE_URL="https://github.com/<owner>/<repo>/issues/2" \
 ISSUE_BODY=$'### Requirement ID\n\nSRS-002\n\n### Requirement text\n\nThe system shall log user authentication failures\n\n### IEC 62304 Safety Class\n\nB\n\n### Acceptance criteria\n\nFailures appear in the audit log within 1 s' \
 node scripts/extract-qms-record.js
 
-# Rebuild all documents from the records
-node scripts/build-traceability.js
-node scripts/build-srs.js
-node scripts/build-risk-log.js
-node scripts/build-verification-report.js
-node scripts/build-dhf-index.js
+# Rebuild all documents from the records (PDF/Word only if pandoc is installed)
+bash scripts/build-all.sh
+
+# Check traceability before a release
 node scripts/check-release-readiness.js
 ```
 
 ## Known limitations
 
-- **The release-readiness check doesn't run.** The workflow is triggered only by issue events, so the `refs/tags/` condition is never true. Add a `push: tags` trigger, or a separate release workflow, to enforce it.
-- **The release-readiness check never fails.** It splits the CSV on commas without removing the quotes, so an empty link reads as `""`, which isn't empty. For example, SRS-002 and SRS-100 currently have no linked risk, but the check passes.
-- **Closing or deleting an issue doesn't remove its record.** Records are created and updated only when an issue is opened or edited. Labels added after creation also trigger nothing until the issue is edited.
-- **Risk links rely on a text search** for requirement IDs (see above). An ID mentioned by mistake creates a link.
-- **`DHF.docx` contains only the DHF index**, not the full DHF that is in the PDF.
+- **Labels added after an issue is created trigger nothing** until the issue is edited again.
+- **Issues are not controlled records.** Anyone with write access can edit an issue without review, and the change goes straight into the DHF. Moving requirements into version-controlled files that change only through approved pull requests would close this gap.
 - **Design Review Minutes are a placeholder.** The script doesn't yet collect pull-request reviews.
 - **The SOP** ([`docs/docs/SOP-GitHub-QMS.md`](docs/docs/SOP-GitHub-QMS.md)) is only an outline (Purpose, Scope, Procedure, Records, Version) and still needs to be written and approved.
-- **Concurrent workflow runs can conflict when pushing.** If a run fails at the commit step, edit the issue again to rerun it.

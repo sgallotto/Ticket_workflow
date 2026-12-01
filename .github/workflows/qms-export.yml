@@ -2,13 +2,18 @@ name: QMS Export
 
 on:
   issues:
-    types: [opened, edited]
+    types: [opened, edited, closed, reopened]
+  push:
+    tags: ["*"]
+
+permissions:
+  contents: write
 
 jobs:
   export:
-    
+    # Runs for issues created with one of the QMS issue forms.
     if: |
-      github.event.issue &&
+      github.event_name == 'issues' &&
       (
         contains(github.event.issue.labels.*.name, 'artifact:requirement') ||
         contains(github.event.issue.labels.*.name, 'artifact:risk') ||
@@ -18,68 +23,47 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
+      - name: Install pandoc and LaTeX
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pandoc texlive-latex-base texlive-latex-recommended
 
       - name: Extract QMS record
+        if: github.event.action != 'closed'
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
           ISSUE_URL: ${{ github.event.issue.html_url }}
-        run: |
-          node scripts/extract-qms-record.js
-          
-      - name: Build traceability matrix
-        run: |
-          node scripts/build-traceability.js
-          
-      - name: Build SRS document
-        run: |
-          node scripts/build-srs.js
+        run: node scripts/extract-qms-record.js
 
-      - name: Build Risk Management Log
+      - name: Validate records
         run: |
-          node scripts/build-risk-log.js
+          # Closed issues are removed from the DHF, so validate without them.
+          if [ "${{ github.event.action }}" = "closed" ]; then
+            rm -f "qms/records/issue-${{ github.event.issue.number }}.json"
+          fi
+          node -e 'require("./scripts/qms-records").load()'
 
-      - name: Build Verification Report
-        run: |
-          node scripts/build-verification-report.js
+      - name: Report traceability gaps
+        run: node scripts/check-release-readiness.js || echo "::warning title=Traceability gaps::Some requirements are missing a linked risk or test. A release tag will fail until they are fixed."
 
-      - name: Build DHF Index
-        run: |
-          node scripts/build-dhf-index.js
-
-      - name: Build Design Review Minutes
-        run: |
-          node scripts/build-design-reviews.js
-
-      - name: Export DHF to PDF and Word
-        run: |
-          set -e
-          sudo apt-get update
-          sudo apt-get install -y \
-            pandoc \
-            texlive-latex-base \
-            texlive-latex-recommended
-          pandoc \
-            docs/DHF-Index.md \
-            docs/SRS.md \
-            docs/Risk-Management-Log.md \
-            docs/Verification-Report.md \
-            qms/traceability.csv \
-            -o docs/DHF.pdf
-          pandoc docs/DHF-Index.md -o docs/DHF.docx
-
-      - name: Check release readiness
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          node scripts/check-release-readiness.js
-
-      - name: Commit QMS records
+      - name: Rebuild documents, commit and push
         run: |
           git config user.name "qms-bot"
           git config user.email "qms-bot@users.noreply.github.com"
-          git add qms/records qms/traceability.csv docs
-          git commit -m "QMS export issue #${{ github.event.issue.number }}" || true
-          git push
+          ACTION=update
+          if [ "${{ github.event.action }}" = "closed" ]; then ACTION=remove; fi
+          bash scripts/publish-records.sh "${{ github.event.issue.number }}" "$ACTION"
+
+  release-readiness:
+    # Runs when a release tag is pushed and fails if traceability is incomplete.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check release readiness
+        run: node scripts/check-release-readiness.js
